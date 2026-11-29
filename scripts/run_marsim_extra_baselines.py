@@ -1,0 +1,210 @@
+"""
+Extended Baselines on MARSIM: Deep Neural Networks (Deep-MLP) and RBF-SVM
+=========================================================================
+Evaluates non-tree classifiers (Deep-MLP and RBF-SVM, matching [10]) under
+the exact MARSIM repetition and LOSO cross-scenario protocols, plus the
+proposed label-free output-monitoring gate (delta=0.30, tau=0.35).
+"""
+
+import io
+import sys
+import time
+from pathlib import Path
+
+import joblib
+import numpy as np
+import pandas as pd
+from sklearn.metrics import (
+    confusion_matrix,
+    f1_score,
+    precision_score,
+    recall_score,
+    roc_auc_score,
+)
+from sklearn.neural_network import MLPClassifier
+from sklearn.svm import SVC
+from statsmodels.stats.contingency_tables import mcnemar
+
+REPO = Path(__file__).resolve().parent / "c1_reproduce" / "data" / "Marsim_ML_vs_MANA-main"
+sys.path.insert(0, str(REPO))
+
+from marsim_ml.data import load  # noqa: E402
+from marsim_ml.preprocess import PreprocessConfig, Preprocessor  # noqa: E402
+from marsim_ml.splits import heldout_scenario_split, repetition_split  # noqa: E402
+
+import os
+DATA = Path(os.environ.get("MARSIM_DATA_DIR", str(ROOT / "data" / "marsim")))
+OUT = Path(__file__).resolve().parent / "extra_results"
+OUT.mkdir(parents=True, exist_ok=True)
+PP = dict(winsorize=True, corr_method="greedy")
+
+
+def monitor_gate(prob: np.ndarray, mana: np.ndarray, delta: float = 0.30, tau: float = 0.35) -> np.ndarray:
+    ml = (prob >= 0.5).astype(int)
+    if abs(ml.mean() - mana.mean()) > delta:
+        return mana.copy()
+    return np.where(np.abs(prob - 0.5) >= tau, ml, mana)
+
+
+def online_gate(prob: np.ndarray, mana: np.ndarray, W: int = 50, delta: float = 0.30, tau: float = 0.35) -> np.ndarray:
+    n = len(prob)
+    out = np.zeros(n, dtype=int)
+    q_ml = np.zeros(W, dtype=int)
+    q_mana = np.zeros(W, dtype=int)
+    s_ml = 0
+    s_mana = 0
+    for t in range(n):
+        ml = int(prob[t] >= 0.5)
+        if t >= W:
+            if abs(s_ml / W - s_mana / W) > delta:
+                out[t] = mana[t]
+            elif abs(prob[t] - 0.5) >= tau:
+                out[t] = ml
+            else:
+                out[t] = mana[t]
+            slot = t % W
+            s_ml -= q_ml[slot]
+            s_mana -= q_mana[slot]
+            q_ml[slot] = ml
+            q_mana[slot] = mana[t]
+            s_ml += ml
+            s_mana += mana[t]
+        else:
+            out[t] = ml if abs(prob[t] - 0.5) >= tau else mana[t]
+            q_ml[t] = ml
+            q_mana[t] = mana[t]
+            s_ml += ml
+            s_mana += mana[t]
+    return out
+
+
+def main():
+    ds = load(DATA)
+    configs = {
+        "baseline": ("repetition", None),
+        "heldout_scenario_A1": ("heldout_scenario", "A1"),
+        "heldout_scenario_A2": ("heldout_scenario", "A2"),
+        "heldout_scenario_A3": ("heldout_scenario", "A3"),
+    }
+
+    rows = []
+    for cname, (kind, scn) in configs.items():
+        if kind == "repetition":
+            is_test = repetition_split(ds.meta, range(16, 20))
+        else:
+            is_test = heldout_scenario_split(ds.meta, scn)
+        tr, te = np.where(~is_test)[0], np.where(is_test)[0]
+
+        pp = Preprocessor(PreprocessConfig(**PP)).fit(ds.X.iloc[tr])
+        Xtr = pp.transform(ds.X.iloc[tr], scale=True).to_numpy()
+        Xte = pp.transform(ds.X.iloc[te], scale=True).to_numpy()
+        ytr, yte = ds.y[tr], ds.y[te]
+        mana = ds.meta.iloc[te]["mana_pred"].to_numpy().astype(int)
+
+        # 1. Deep-MLP (3-layer neural network: 128 -> 64 -> 32, ReLU, Adam, early stopping)
+        t0 = time.perf_counter()
+        mlp = MLPClassifier(
+            hidden_layer_sizes=(128, 64, 32),
+            activation="relu",
+            solver="adam",
+            alpha=1e-4,
+            batch_size=256,
+            max_iter=100,
+            early_stopping=True,
+            validation_fraction=0.1,
+            n_iter_no_change=10,
+            random_state=42,
+        )
+        mlp.fit(Xtr, ytr)
+        fit_mlp = time.perf_counter() - t0
+        t0 = time.perf_counter()
+        p_mlp = mlp.predict_proba(Xte)[:, 1]
+        us_mlp = (time.perf_counter() - t0) / len(Xte) * 1e6
+        buf = io.BytesIO()
+        joblib.dump(mlp, buf, compress=3)
+        kb_mlp = buf.tell() / 1024
+
+        # 2. RBF-SVM (10k stratified subsample matching benchmark [10])
+        rng = np.random.default_rng(42)
+        idx0 = np.where(ytr == 0)[0]
+        idx1 = np.where(ytr == 1)[0]
+        sub = np.concatenate([rng.choice(idx0, 5000, replace=False), rng.choice(idx1, 5000, replace=False)])
+        t0 = time.perf_counter()
+        svm = SVC(kernel="rbf", C=10.0, gamma="scale", class_weight="balanced", probability=True, random_state=42)
+        svm.fit(Xtr[sub], ytr[sub])
+        fit_svm = time.perf_counter() - t0
+        t0 = time.perf_counter()
+        p_svm = svm.predict_proba(Xte)[:, 1]
+        us_svm = (time.perf_counter() - t0) / len(Xte) * 1e6
+        buf = io.BytesIO()
+        joblib.dump(svm, buf, compress=3)
+        kb_svm = buf.tell() / 1024
+
+        pd.DataFrame({
+            "y": yte,
+            "mana_pred": mana,
+            "MLP_prob": p_mlp,
+            "SVM_prob": p_svm,
+        }).to_csv(OUT / f"{cname}_extra_preds.csv", index=False)
+
+        for mname, prob, us, fit_s, kb in [
+            ("Deep-MLP", p_mlp, us_mlp, fit_mlp, kb_mlp),
+            ("RBF-SVM", p_svm, us_svm, fit_svm, kb_svm),
+        ]:
+            pred = (prob >= 0.5).astype(int)
+            gpred = monitor_gate(prob, mana)
+            tn, fp, fn, tp_ = confusion_matrix(yte, pred, labels=[0, 1]).ravel()
+            gtn, gfp, gfn, gtp = confusion_matrix(yte, gpred, labels=[0, 1]).ravel()
+            auc = roc_auc_score(yte, prob)
+            diff = abs(pred.mean() - mana.mean())
+            a = pred == yte
+            b = mana == yte
+            n01 = int((a & ~b).sum())
+            n10 = int((~a & b).sum())
+            mc = mcnemar([[int((a & b).sum()), n01], [n10, int((~a & ~b).sum())]], exact=(n01 + n10) < 25)
+
+            # Online W=50 check over 5 shuffles
+            w50_f1s = []
+            for sh in range(5):
+                idx = np.random.default_rng(42 + sh).permutation(len(yte))
+                op = online_gate(prob[idx], mana[idx], W=50)
+                w50_f1s.append(f1_score(yte[idx], op, zero_division=0))
+
+            r = dict(
+                config=cname,
+                model=mname,
+                pure_f1=f1_score(yte, pred, zero_division=0),
+                pure_p=precision_score(yte, pred, zero_division=0),
+                pure_r=recall_score(yte, pred, zero_division=0),
+                pure_fpr=fp / (fp + tn),
+                auc=auc,
+                r_ml=float(pred.mean()),
+                r_m=float(mana.mean()),
+                diff=float(diff),
+                gate_f1=f1_score(yte, gpred, zero_division=0),
+                gate_p=precision_score(yte, gpred, zero_division=0),
+                gate_r=recall_score(yte, gpred, zero_division=0),
+                gate_fpr=gfp / (gfp + gtn),
+                online_w50_mean=float(np.mean(w50_f1s)),
+                online_w50_std=float(np.std(w50_f1s)),
+                n01=n01,
+                n10=n10,
+                mcnemar_stat=float(mc.statistic),
+                mcnemar_p=float(mc.pvalue),
+                us=float(us),
+                fit_s=float(fit_s),
+                size_kb=float(kb),
+            )
+            rows.append(r)
+            print(
+                f"{cname:<20} {mname:<9} pureF1={r['pure_f1']:.4f} AUC={auc:.4f} "
+                f"|d|={diff:.4f} gateF1={r['gate_f1']:.4f} w50={r['online_w50_mean']:.4f} "
+                f"n01={n01} n10={n10} p={mc.pvalue:.2e} us={us:.1f} kb={kb:.1f}"
+            )
+
+    pd.DataFrame(rows).to_csv(OUT / "marsim_extra_models.csv", index=False)
+    print("DONE ->", OUT / "marsim_extra_models.csv")
+
+
+if __name__ == "__main__":
+    main()

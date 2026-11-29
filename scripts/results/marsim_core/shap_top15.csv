@@ -1,0 +1,16 @@
+feature,mean_abs_shap
+mean_snr_median,3.882311
+inter_rx_distance_m_median,2.1071022
+inter_rx_distance_m_mean,1.5015656
+inter_rx_cog_diff_max,0.87021524
+cog_deg_std,0.8207413
+inter_rx_sog_diff_median,0.7918601
+inter_rx_sog_diff_mean,0.7839106
+inter_rx_cog_diff_median,0.68817854
+inter_rx_distance_m_std,0.67937225
+cog_deg_mean,0.49547273
+computed_sog_knots_median,0.41469443
+max_snr_max,0.41074708
+cog_heading_discrepancy_median,0.39812455
+cog_change_rate_max,0.31273526
+cog_deg_median,0.2985945
