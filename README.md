@@ -1,1 +1,79 @@
-# gnss-spoofing-monitoring-gate
+# Robust Cross-Scenario GNSS Spoofing Detection: Output-Monitoring-Gated Hybrid
+
+[![ORCID](https://img.shields.io/badge/ORCID-0009--0003--0697--7795-A6CE39.svg)](https://orcid.org/0009-0003-0697-7795)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+Official reproducible code, verified experimental summaries, and figure-generation scripts for the manuscript:
+
+> **Zechuan Zhu** (Nanjing University of Science and Technology), *"Robust cross-scenario GNSS spoofing detection at the NMEA level: an output-monitoring-gated hybrid of machine learning and physical-consistency rules"*, submitted to *GPS Solutions*.
+
+---
+
+## Highlights
+
+- **Physical diagnosis of cross-scenario threshold collapse (MARSIM):** Across five classifier families (RF, XGBoost, LightGBM, Deep-MLP, RBF-SVM), all detectors exceed `F1 = 0.998` in-distribution yet suffer severe recall collapse on unseen scenario A3 (`F1 = 0.0000–0.0006` for trees; `0.5253–0.5411` for Deep-MLP/RBF-SVM) despite retaining `AUC = 0.8824–0.9961` (oracle single-threshold `F1 = 0.8612–0.9893`). Physical check disaggregation confirms A3 eliminates source-domain $C/N_0$ (`cnm`) and clock-drift (`cdm`) shortcuts while preserving dual-receiver kinematic observability.
+- **Tuning trap & input-OOD failure:** Source-domain optimization of confidence abstention margins deterministically selects $\tau^* = 0.00$, disabling rule fallback, while input-space OOD detectors (Mahalanobis distance and Isolation Forest) fire on $>50\%$ of harmlessly transferring A2 frames.
+- **Label-free $\mathcal{O}(1)$ output-monitoring gate ($\delta = 0.30, \tau = 0.35$):** Supported by exact finite-sample binomial/Hoeffding bounds, the gate lifts worst-case MARSIM F1 to `0.9001` at `<0.0013` in-distribution cost, outperforms both pure ML and pure MANA on non-stationary attack-onset streams (`F1 = 0.9263`, `6.1x` fewer false alarms), and transfers with **zero retuning** to an independent 50 Hz UAV GPS spoofing dataset (restoring unseen Type-1/Type-2 attacks from `0.06–0.25` to `0.86–0.87` within `11.0 s`) while clarifying the covert Type-3 physical observability limit.
+
+---
+
+## Repository Structure
+
+```text
+.
+├── scripts/
+│   ├── run_marsim_extra_baselines.py   # Deep-MLP & RBF-SVM on MARSIM LOSO splits
+│   ├── run_uav_benchmark.py            # Leakage-free 50 Hz UAV 1-s window benchmark (6 model families)
+│   ├── run_gps_solutions_rigor.py      # Physical diagnostics, OOD/calibration baselines, non-stationary MC streams
+│   └── generate_all_figures.py         # Publication-grade 300-DPI figure regeneration
+├── results/                            # Verified summary CSV tables reported in the manuscript
+│   ├── marsim_extra_models.csv
+│   ├── marsim_physical_diagnostic.csv
+│   ├── marsim_mana_per_scenario.csv
+│   ├── marsim_ood_baselines.csv
+│   ├── finite_sample_bounds.csv
+│   ├── nonstationary_regime_switching.csv
+│   ├── uav_benchmark.csv
+│   └── marsim_core/                    # Core MARSIM ablation & grid CSVs
+├── figures/                            # Preview PNG figures matching the manuscript
+├── requirements.txt
+└── LICENSE
+```
+
+---
+
+## Datasets (Public Archives)
+
+Raw datasets are not mirrored in this repository due to file size; download them directly from their official archives:
+
+1. **MARSIM Dual-Receiver NMEA 0183 Dataset & Feature Benchmark:**
+   - Spravil *et al.* (2023), *J. Mar. Sci. Eng.* 11(5):928; Yavuz & Hangün (2026), Zenodo archive: `https://doi.org/10.5281/zenodo.22133265`
+   - Place `marsim_features.csv` and `mana_predictions.csv` in `./data/marsim/` (or pass `--data-dir`).
+2. **Independent 50 Hz UAV GPS Spoofing Dataset:**
+   - Aissou *et al.* (2021, 2022), Mendeley Data v3 (CC BY 4.0): `https://doi.org/10.17632/z7dj3yyzt8.3`
+   - Place `GPS_Data_Simplified_2D_Feature_Map.csv` (converted from the `.xlsx` archive) in `./data/uav/`.
+
+---
+
+## Quick Start
+
+```bash
+pip install -r requirements.txt
+
+# 1. Run non-tree MARSIM baselines (Deep-MLP & RBF-SVM)
+python scripts/run_marsim_extra_baselines.py --data-dir ./data/marsim
+
+# 2. Run cross-platform 50 Hz UAV benchmark (6 model families, zero gate retuning)
+python scripts/run_uav_benchmark.py --raw-csv ./data/uav/GPS_Data_Simplified_2D_Feature_Map.csv
+
+# 3. Run physical diagnostics, OOD/calibration baselines & non-stationary regime simulations
+python scripts/run_gps_solutions_rigor.py --data-dir ./data/marsim
+```
+
+---
+
+## Citation & Contact
+
+- **Author:** Zechuan Zhu, Nanjing University of Science and Technology, Nanjing 210094, China
+- **ORCID:** [0009-0003-0697-7795](https://orcid.org/0009-0003-0697-7795)
+- **E-mail:** `925101760350@njust.edu.cn`
