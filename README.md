@@ -11,9 +11,9 @@ Official reproducible code, verified experimental summaries, and figure-generati
 
 ## Highlights
 
-- **Physical diagnosis of cross-scenario threshold collapse (MARSIM):** Across five classifier families (RF, XGBoost, LightGBM, Deep-MLP, RBF-SVM), all detectors exceed `F1 = 0.998` in-distribution yet suffer severe recall collapse on unseen scenario A3 (`F1 = 0.0000–0.0006` for trees; `0.5253–0.5411` for Deep-MLP/RBF-SVM) despite retaining `AUC = 0.8824–0.9961` (oracle single-threshold `F1 = 0.8612–0.9893`). Physical check disaggregation confirms A3 eliminates source-domain $C/N_0$ (`cnm`) and clock-drift (`cdm`) shortcuts while preserving dual-receiver kinematic observability.
-- **Tuning trap & input-OOD failure:** Source-domain optimization of confidence abstention margins deterministically selects $\tau^* = 0.00$, disabling rule fallback, while input-space OOD detectors (Mahalanobis distance and Isolation Forest) fire on $>50\%$ of harmlessly transferring A2 frames.
-- **Label-free $\mathcal{O}(1)$ output-monitoring gate ($\delta = 0.30, \tau = 0.35$):** Supported by exact finite-sample binomial/Hoeffding bounds, the gate lifts worst-case MARSIM F1 to `0.9001` at `<0.0013` in-distribution cost, outperforms both pure ML and pure MANA on non-stationary attack-onset streams (`F1 = 0.9263`, `6.1x` fewer false alarms), and transfers with **zero retuning** to an independent 50 Hz UAV GPS spoofing dataset (restoring unseen Type-1/Type-2 attacks from `0.06–0.25` to `0.86–0.87` within `11.0 s`) while clarifying the covert Type-3 physical observability limit.
+- **Physical diagnosis of cross-scenario threshold collapse (MARSIM):** Across five classifier families (RF, XGBoost, LightGBM, Deep-MLP, RBF-SVM), all detectors exceed `F1 = 0.998` in-distribution yet suffer severe recall collapse on unseen scenario A3 (`F1 = 0.0000–0.0006` for trees; `0.5253–0.5411` for Deep-MLP/RBF-SVM) despite retaining `AUC = 0.8824–0.9961` (exact oracle single-threshold `F1 = 0.8612–0.9897`). Physical check disaggregation confirms A3 eliminates source-domain $C/N_0$ (`cnm`) and clock-drift (`cdm`) shortcuts while preserving dual-receiver kinematic observability.
+- **Tuning trap & input-OOD failure:** Source-domain optimization of confidence abstention margins selects $\tau^* = 0.00$, disabling rule fallback, while input-space OOD detectors (Mahalanobis distance and Isolation Forest) fire on $>50\%$ of harmlessly transferring A2 frames.
+- **Label-free $\mathcal{O}(1)$ output-monitoring gate ($\delta = 0.30, \tau = 0.35$):** Supported by exact finite-sample binomial/Hoeffding bounds, the gate lifts worst-case MARSIM F1 to `0.9001` at $\le 0.0013$ in-distribution cost, outperforms both pure ML and pure MANA on non-stationary attack-onset streams (`F1 = 0.9263`, `6.1x` fewer false alarms), and transfers with **zero retuning** to an independent 50 Hz UAV GPS spoofing dataset (restoring unseen Type-1/Type-2 attacks from `0.06–0.25` to `0.86–0.87` within `11.0 s`) while clarifying the covert Type-3 physical observability limit.
 
 ---
 
@@ -50,7 +50,8 @@ Official reproducible code, verified experimental summaries, and figure-generati
 Raw datasets are not mirrored in this repository due to file size; download them directly from their official archives:
 
 1. **MARSIM Dual-Receiver NMEA 0183 Dataset & Feature Benchmark:**
-   - Spravil *et al.* (2023), *J. Mar. Sci. Eng.* 11(5):928; Yavuz & Hangün (2026), Zenodo archive: `https://doi.org/10.5281/zenodo.22133265`
+   - Raw MARSIM corpus: Spravil *et al.* (2023), *J. Mar. Sci. Eng.* 11(5):928, Zenodo archive: `https://doi.org/10.5281/zenodo.8202802`
+   - Extracted NMEA features & MANA predictions: Yavuz & Hangün (2026), Zenodo archive: `https://doi.org/10.5281/zenodo.22133265`
    - Place `marsim_features.csv` and `mana_predictions.csv` in `./data/marsim/` (or pass `--data-dir`), and extract the `Marsim_ML_vs_MANA` preprocessing helper repository to `./data/Marsim_ML_vs_MANA` (or pass `--marsim-repo`).
 2. **Independent 50 Hz UAV GPS Spoofing Dataset:**
    - Aissou *et al.* (2021, 2022), Mendeley Data v3 (CC BY 4.0): `https://doi.org/10.17632/z7dj3yyzt8.3`

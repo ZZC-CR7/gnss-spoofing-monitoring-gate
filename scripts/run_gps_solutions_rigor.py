@@ -28,7 +28,14 @@ from scipy.optimize import minimize_scalar
 from scipy.special import expit, logit
 from scipy.stats import binom
 from sklearn.ensemble import IsolationForest
-from sklearn.metrics import f1_score, precision_score, recall_score, roc_auc_score, confusion_matrix
+from sklearn.metrics import (
+    f1_score,
+    precision_recall_curve,
+    precision_score,
+    recall_score,
+    roc_auc_score,
+    confusion_matrix,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 PP = dict(winsorize=True, corr_method="greedy")
@@ -197,9 +204,11 @@ def exp_a_physical_diagnostic(ds, core_preds_dir: Path, extra_preds_dir: Path, o
         ("RBF-SVM", ex["SVM_prob"].to_numpy()),
     ]:
         p0, p1 = p[y3 == 0], p[y3 == 1]
-        # Oracle optimal threshold on A3
-        ths = np.unique(np.quantile(p, np.linspace(0.01, 0.99, 250)))
-        best_f1, best_th = max((f1_score(y3, (p >= t).astype(int)), t) for t in ths)
+        # Exact oracle optimal threshold via precision-recall curve
+        prec_c, rec_c, ths_c = precision_recall_curve(y3, p)
+        f1_c = np.where(prec_c + rec_c > 0, 2.0 * prec_c * rec_c / (prec_c + rec_c + 1e-300), 0.0)
+        best_idx = int(np.argmax(f1_c[:-1]))
+        best_f1, best_th = float(f1_c[best_idx]), float(ths_c[best_idx])
         print(
             f"  {m:<9} | Auth med={np.median(p0):.5f} (q95={np.quantile(p0,0.95):.5f}) "
             f"| Spoof med={np.median(p1):.5f} (q95={np.quantile(p1,0.95):.5f}) "
@@ -292,9 +301,10 @@ def exp_b_ood_and_calibration_baselines(
             gate_pred = mana if diff > 0.30 else np.where(np.abs(prob - 0.5) >= 0.35, b, mana)
             gate_f1 = f1_score(y, gate_pred, zero_division=0)
 
-            # Oracle threshold upper bound (with target labels)
-            ths = np.unique(np.quantile(prob, np.linspace(0.005, 0.995, 250)))
-            oracle_f1 = max(f1_score(y, (prob >= t).astype(int), zero_division=0) for t in ths)
+            # Exact oracle threshold upper bound (with target labels)
+            prec_c, rec_c, _ = precision_recall_curve(y, prob)
+            f1_c = np.where(prec_c + rec_c > 0, 2.0 * prec_c * rec_c / (prec_c + rec_c + 1e-300), 0.0)
+            oracle_f1 = float(np.max(f1_c[:-1]))
 
             rows.append(
                 dict(
