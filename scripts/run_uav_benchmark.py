@@ -15,6 +15,8 @@ Protocol:
      output-monitoring gate hyperparameters from MARSIM (delta=0.30, tau=0.35).
 """
 
+import argparse
+import os
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -32,12 +34,37 @@ from sklearn.svm import SVC
 from lightgbm import LGBMClassifier
 from xgboost import XGBClassifier
 
-ROOT = Path(__file__).resolve().parent
-import os
-RAW_CSV = Path(os.environ.get("UAV_RAW_CSV", str(ROOT / "data" / "uav" / "GPS_Data_Simplified_2D_Feature_Map.csv")))
-WIN_CSV = ROOT / "extra_data" / "uav_1s_windows.csv"
-OUT = ROOT / "extra_results"
-OUT.mkdir(parents=True, exist_ok=True)
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Run leakage-free 50 Hz UAV 1-s window benchmark across 6 model families."
+    )
+    parser.add_argument(
+        "--raw-csv",
+        type=Path,
+        default=Path(
+            os.environ.get(
+                "UAV_RAW_CSV",
+                str(ROOT / "data" / "uav" / "GPS_Data_Simplified_2D_Feature_Map.csv"),
+            )
+        ),
+        help="Path to GPS_Data_Simplified_2D_Feature_Map.csv (Mendeley DOI: 10.17632/z7dj3yyzt8.3).",
+    )
+    parser.add_argument(
+        "--windows-csv",
+        type=Path,
+        default=ROOT / "data" / "uav" / "uav_1s_windows.csv",
+        help="Output path for extracted 1-s window features (used by run_gps_solutions_rigor.py).",
+    )
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=ROOT / "results",
+        help="Directory to write uav_benchmark.csv (default: ./results).",
+    )
+    return parser.parse_args()
 
 
 def monitor_gate(prob: np.ndarray, rule: np.ndarray, delta: float = 0.30, tau: float = 0.35) -> np.ndarray:
@@ -79,8 +106,8 @@ def online_gate(prob: np.ndarray, rule: np.ndarray, W: int = 50, delta: float = 
     return out
 
 
-def extract_windows_and_sequences():
-    df = pd.read_csv(RAW_CSV)
+def extract_windows_and_sequences(raw_csv: Path):
+    df = pd.read_csv(raw_csv)
     df = df.sort_values(["Output", "PRN", "RX"]).reset_index(drop=True)
     dt = df["RX"].diff()
     new_seg = (
@@ -179,7 +206,19 @@ def extract_windows_and_sequences():
 
 
 def main():
-    wdf, seq_arr = extract_windows_and_sequences()
+    args = parse_args()
+    if not args.raw_csv.exists():
+        raise SystemExit(
+            f"UAV raw CSV not found: {args.raw_csv}. "
+            "Download GPS_Data_Simplified_2D_Feature_Map from Mendeley Data "
+            "(DOI: 10.17632/z7dj3yyzt8.3), export to CSV, and pass --raw-csv <path>."
+        )
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    args.windows_csv.parent.mkdir(parents=True, exist_ok=True)
+
+    wdf, seq_arr = extract_windows_and_sequences(args.raw_csv)
+    wdf.to_csv(args.windows_csv, index=False)
+    print(f"Saved {len(wdf)} 1-s windows -> {args.windows_csv}")
     fcols = [c for c in wdf.columns if c not in ("Output", "seg_id")]
     rule_cols = ["cp_dopp_med", "pd_dopp_med", "dopp_res_med", "cn0_jump", "el_ratio_max", "pd_dt_max"]
 
@@ -299,8 +338,8 @@ def main():
                 f"|d|={r['diff']:.4f} gateF1={r['gate_f1']:.4f} w50={r['w50_mean']:.4f}"
             )
 
-    pd.DataFrame(rows).to_csv(OUT / "uav_benchmark.csv", index=False)
-    print("\nSAVED ->", OUT / "uav_benchmark.csv")
+    pd.DataFrame(rows).to_csv(args.out_dir / "uav_benchmark.csv", index=False)
+    print("\nSAVED ->", args.out_dir / "uav_benchmark.csv")
 
 
 if __name__ == "__main__":

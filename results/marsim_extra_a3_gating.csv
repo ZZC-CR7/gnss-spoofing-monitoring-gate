@@ -1,0 +1,11 @@
+config,model,strategy,tau,f1
+heldout_scenario_A3,Deep-MLP,pureML,,0.5253267973856209
+heldout_scenario_A3,Deep-MLP,tau_0.20,0.2,0.6637053488802517
+heldout_scenario_A3,Deep-MLP,tau_0.35,0.35,0.770932607215793
+heldout_scenario_A3,Deep-MLP,tau_0.50,0.5,0.9000579934274116
+heldout_scenario_A3,Deep-MLP,monitor_0.30,0.35,0.9000579934274116
+heldout_scenario_A3,RBF-SVM,pureML,,0.5411194180642555
+heldout_scenario_A3,RBF-SVM,tau_0.20,0.2,0.7248808052269116
+heldout_scenario_A3,RBF-SVM,tau_0.35,0.35,0.8391608391608392
+heldout_scenario_A3,RBF-SVM,tau_0.50,0.5,0.9000579934274116
+heldout_scenario_A3,RBF-SVM,monitor_0.30,0.35,0.9000579934274116

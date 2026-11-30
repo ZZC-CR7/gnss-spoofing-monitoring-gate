@@ -6,7 +6,9 @@ the exact MARSIM repetition and LOSO cross-scenario protocols, plus the
 proposed label-free output-monitoring gate (delta=0.30, tau=0.35).
 """
 
+import argparse
 import io
+import os
 import sys
 import time
 from pathlib import Path
@@ -25,18 +27,55 @@ from sklearn.neural_network import MLPClassifier
 from sklearn.svm import SVC
 from statsmodels.stats.contingency_tables import mcnemar
 
-REPO = Path(__file__).resolve().parent / "c1_reproduce" / "data" / "Marsim_ML_vs_MANA-main"
-sys.path.insert(0, str(REPO))
-
-from marsim_ml.data import load  # noqa: E402
-from marsim_ml.preprocess import PreprocessConfig, Preprocessor  # noqa: E402
-from marsim_ml.splits import heldout_scenario_split, repetition_split  # noqa: E402
-
-import os
-DATA = Path(os.environ.get("MARSIM_DATA_DIR", str(ROOT / "data" / "marsim")))
-OUT = Path(__file__).resolve().parent / "extra_results"
-OUT.mkdir(parents=True, exist_ok=True)
+ROOT = Path(__file__).resolve().parent.parent
 PP = dict(winsorize=True, corr_method="greedy")
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Run Deep-MLP and RBF-SVM baselines on MARSIM repetition and LOSO splits."
+    )
+    parser.add_argument(
+        "--data-dir",
+        type=Path,
+        default=Path(os.environ.get("MARSIM_DATA_DIR", str(ROOT / "data" / "marsim"))),
+        help="Directory containing MARSIM feature/prediction CSVs (default: ./data/marsim).",
+    )
+    parser.add_argument(
+        "--marsim-repo",
+        type=Path,
+        default=Path(os.environ.get("MARSIM_REPO_DIR", str(ROOT / "data" / "Marsim_ML_vs_MANA"))),
+        help="Path to the Yavuz & Hangun (2026) Marsim_ML_vs_MANA benchmark repository.",
+    )
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=ROOT / "results",
+        help="Directory to write summary CSV tables (default: ./results).",
+    )
+    parser.add_argument(
+        "--preds-dir",
+        type=Path,
+        default=None,
+        help="Directory to save per-sample prediction CSVs (default: <out-dir>/preds).",
+    )
+    return parser.parse_args()
+
+
+def _import_marsim_ml(repo_dir: Path):
+    if repo_dir.exists() and str(repo_dir) not in sys.path:
+        sys.path.insert(0, str(repo_dir))
+    try:
+        from marsim_ml.data import load
+        from marsim_ml.preprocess import PreprocessConfig, Preprocessor
+        from marsim_ml.splits import heldout_scenario_split, repetition_split
+        return load, PreprocessConfig, Preprocessor, heldout_scenario_split, repetition_split
+    except ModuleNotFoundError as exc:
+        raise SystemExit(
+            f"Could not import 'marsim_ml' (searched {repo_dir}). "
+            "Clone/extract the Yavuz & Hangun (2026) Marsim_ML_vs_MANA archive "
+            "(Zenodo DOI: 10.5281/zenodo.22133265) and pass --marsim-repo <path>."
+        ) from exc
 
 
 def monitor_gate(prob: np.ndarray, mana: np.ndarray, delta: float = 0.30, tau: float = 0.35) -> np.ndarray:
@@ -79,7 +118,19 @@ def online_gate(prob: np.ndarray, mana: np.ndarray, W: int = 50, delta: float = 
 
 
 def main():
-    ds = load(DATA)
+    args = parse_args()
+    load, PreprocessConfig, Preprocessor, heldout_scenario_split, repetition_split = _import_marsim_ml(args.marsim_repo)
+    if not args.data_dir.exists():
+        raise SystemExit(
+            f"MARSIM data directory not found: {args.data_dir}. "
+            "Download the MARSIM benchmark CSVs from Zenodo (DOI: 10.5281/zenodo.22133265) and pass --data-dir."
+        )
+    out_dir = args.out_dir
+    preds_dir = args.preds_dir or (out_dir / "preds")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    preds_dir.mkdir(parents=True, exist_ok=True)
+
+    ds = load(args.data_dir)
     configs = {
         "baseline": ("repetition", None),
         "heldout_scenario_A1": ("heldout_scenario", "A1"),
@@ -88,6 +139,7 @@ def main():
     }
 
     rows = []
+    a3_gating_rows = []
     for cname, (kind, scn) in configs.items():
         if kind == "repetition":
             is_test = repetition_split(ds.meta, range(16, 20))
@@ -145,7 +197,18 @@ def main():
             "mana_pred": mana,
             "MLP_prob": p_mlp,
             "SVM_prob": p_svm,
-        }).to_csv(OUT / f"{cname}_extra_preds.csv", index=False)
+        }).to_csv(preds_dir / f"{cname}_extra_preds.csv", index=False)
+
+        if cname == "heldout_scenario_A3":
+            for mname, prob in [("Deep-MLP", p_mlp), ("RBF-SVM", p_svm)]:
+                b = (prob >= 0.5).astype(int)
+                a3_gating_rows.extend([
+                    {"config": cname, "model": mname, "strategy": "pureML", "tau": np.nan, "f1": float(f1_score(yte, b, zero_division=0))},
+                    {"config": cname, "model": mname, "strategy": "tau_0.20", "tau": 0.20, "f1": float(f1_score(yte, np.where(np.abs(prob - 0.5) >= 0.20, b, mana), zero_division=0))},
+                    {"config": cname, "model": mname, "strategy": "tau_0.35", "tau": 0.35, "f1": float(f1_score(yte, np.where(np.abs(prob - 0.5) >= 0.35, b, mana), zero_division=0))},
+                    {"config": cname, "model": mname, "strategy": "tau_0.50", "tau": 0.50, "f1": float(f1_score(yte, np.where(np.abs(prob - 0.5) >= 0.50, b, mana), zero_division=0))},
+                    {"config": cname, "model": mname, "strategy": "monitor_0.30", "tau": 0.35, "f1": float(f1_score(yte, monitor_gate(prob, mana), zero_division=0))},
+                ])
 
         for mname, prob, us, fit_s, kb in [
             ("Deep-MLP", p_mlp, us_mlp, fit_mlp, kb_mlp),
@@ -202,8 +265,10 @@ def main():
                 f"n01={n01} n10={n10} p={mc.pvalue:.2e} us={us:.1f} kb={kb:.1f}"
             )
 
-    pd.DataFrame(rows).to_csv(OUT / "marsim_extra_models.csv", index=False)
-    print("DONE ->", OUT / "marsim_extra_models.csv")
+    pd.DataFrame(rows).to_csv(out_dir / "marsim_extra_models.csv", index=False)
+    if a3_gating_rows:
+        pd.DataFrame(a3_gating_rows).to_csv(out_dir / "marsim_extra_a3_gating.csv", index=False)
+    print("DONE ->", out_dir / "marsim_extra_models.csv")
 
 
 if __name__ == "__main__":

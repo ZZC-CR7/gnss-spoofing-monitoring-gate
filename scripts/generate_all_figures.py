@@ -1,10 +1,11 @@
 """
-Generate Publication-Grade Figures for the Revised EI Journal Manuscript
-========================================================================
-Reads strictly from the verified reproduction CSVs in c1_reproduce/results/
-and extra_results/ and outputs 300-DPI PDF and PNG figures into ./figures/.
+Generate Publication-Grade Figures (Figs. 2-8) for the GPS Solutions Manuscript
+===============================================================================
+Reads strictly from the verified summary CSVs in ./results/ and ./results/marsim_core/
+and writes 300-DPI PNG figures (plus PDF with --save-pdf) into ./figures/.
 """
 
+import argparse
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -14,11 +15,29 @@ import matplotlib.pyplot as plt
 from matplotlib.gridspec import GridSpec
 from sklearn.metrics import f1_score
 
-ROOT = Path(__file__).resolve().parent
-RES = ROOT / "c1_reproduce" / "results"
-EXT = ROOT / "extra_results"
+ROOT = Path(__file__).resolve().parent.parent
+RES = ROOT / "results" / "marsim_core"
+EXT = ROOT / "results"
 OUT = ROOT / "figures"
-OUT.mkdir(parents=True, exist_ok=True)
+SAVE_PDF = False
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Regenerate publication figures (Figs. 2-8) directly from verified CSVs in ./results/."
+    )
+    parser.add_argument("--results-dir", type=Path, default=ROOT / "results", help="Path to results/ directory.")
+    parser.add_argument("--core-dir", type=Path, default=None, help="Path to results/marsim_core/ directory.")
+    parser.add_argument("--out-dir", type=Path, default=ROOT / "figures", help="Output directory for figures.")
+    parser.add_argument("--save-pdf", action="store_true", help="Also save vector PDF alongside 300-DPI PNG.")
+    return parser.parse_args()
+
+
+def _save_fig(fig: plt.Figure, stem: str) -> None:
+    fig.savefig(OUT / f"{stem}.png")
+    if SAVE_PDF:
+        fig.savefig(OUT / f"{stem}.pdf")
+    plt.close(fig)
 
 plt.rcParams.update({
     "font.family": "serif",
@@ -39,24 +58,17 @@ def make_fig2_cross_scenario():
     configs = ["baseline", "heldout_scenario_A1", "heldout_scenario_A2", "heldout_scenario_A3"]
     labels = ["In-dist.", "A1 unseen", "A2 unseen", "A3 unseen"]
 
-    mon = pd.read_csv(RES / "monitor_gate.csv")
-    mon03 = mon[mon["delta"] == 0.3]
-    ext_df = pd.read_csv(EXT / "marsim_extra_models.csv")
-
+    ood = pd.read_csv(EXT / "marsim_ood_baselines.csv")
     mana_f1 = []
     models_all = ("RF", "XGB", "LGBM", "Deep-MLP", "RBF-SVM")
     per_pure = {m: [] for m in models_all}
     per_gate = {m: [] for m in models_all}
 
     for cfg in configs:
-        tp = pd.read_csv(RES / cfg / "test_predictions.csv")
-        y = tp["y"].to_numpy()
-        mana_f1.append(f1_score(y, tp["mana_pred"].to_numpy().astype(int), zero_division=0))
-        for m in ("RF", "XGB", "LGBM"):
-            per_pure[m].append(f1_score(y, (tp[f"{m}_prob"].to_numpy() >= 0.5).astype(int), zero_division=0))
-            per_gate[m].append(float(mon03[(mon03["config"] == cfg) & (mon03["model"] == m)]["f1"].iloc[0]))
-        for m in ("Deep-MLP", "RBF-SVM"):
-            row = ext_df[(ext_df["config"] == cfg) & (ext_df["model"] == m)].iloc[0]
+        sub = ood[ood["config"] == cfg]
+        mana_f1.append(float(sub["mana_f1"].iloc[0]))
+        for m in models_all:
+            row = sub[sub["model"] == m].iloc[0]
             per_pure[m].append(float(row["pure_f1"]))
             per_gate[m].append(float(row["gate_f1"]))
 
@@ -108,9 +120,7 @@ def make_fig2_cross_scenario():
     ax2.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), frameon=False, ncol=2, fontsize=6.6)
 
     fig.tight_layout()
-    fig.savefig(OUT / "fig2_cross_scenario.pdf")
-    fig.savefig(OUT / "fig2_cross_scenario.png")
-    plt.close(fig)
+    _save_fig(fig, "fig2_cross_scenario")
 
 
 def make_fig3_a3_cells():
@@ -147,9 +157,7 @@ def make_fig3_a3_cells():
     cbar.set_label("Cell F1 score")
 
     fig.suptitle("F1 Across All 361 Attack-Parameter Cells of Unseen Scenario A3", y=1.03, fontsize=9.8)
-    fig.savefig(OUT / "fig3_a3_cells.pdf")
-    fig.savefig(OUT / "fig3_a3_cells.png")
-    plt.close(fig)
+    _save_fig(fig, "fig3_a3_cells")
 
 
 def make_fig4_gating_ablation():
@@ -159,9 +167,8 @@ def make_fig4_gating_ablation():
     a3_ph = ph[ph["config"] == "heldout_scenario_A3"]
     mon_a3 = mon[(mon["config"] == "heldout_scenario_A3") & (mon["delta"] == 0.3)]
 
-    a3_ext = pd.read_csv(EXT / "heldout_scenario_A3_extra_preds.csv")
-    y_e = a3_ext["y"].to_numpy()
-    m_e = a3_ext["mana_pred"].to_numpy().astype(int)
+    a3_extra_summary = EXT / "marsim_extra_a3_gating.csv"
+    a3_extra_preds = EXT / "preds" / "heldout_scenario_A3_extra_preds.csv"
 
     def gate_tau(prob, mana, tau):
         ml = (prob >= 0.5).astype(int)
@@ -189,17 +196,29 @@ def make_fig4_gating_ablation():
         ls, col = styles[mdl]
         ax.plot(np.arange(len(labels)), vals, ls, color=col, linewidth=1.7, markersize=5.0, label=mdl)
 
-    for mdl, col_name in [("Deep-MLP", "MLP_prob"), ("RBF-SVM", "SVM_prob")]:
-        p = a3_ext[col_name].to_numpy()
-        vals = [
-            f1_score(y_e, p >= 0.5, zero_division=0),
-            f1_score(y_e, gate_tau(p, m_e, 0.20), zero_division=0),
-            f1_score(y_e, gate_tau(p, m_e, 0.35), zero_division=0),
-            f1_score(y_e, gate_tau(p, m_e, 0.50), zero_division=0),
-            f1_score(y_e, m_e, zero_division=0),  # |d| = 0.397/0.389 > 0.30
-        ]
-        ls, col = styles[mdl]
-        ax.plot(np.arange(len(labels)), vals, ls, color=col, linewidth=1.7, markersize=5.0, label=mdl)
+    if a3_extra_summary.exists():
+        ext_g = pd.read_csv(a3_extra_summary)
+        order = ["pureML", "tau_0.20", "tau_0.35", "tau_0.50", "monitor_0.30"]
+        for mdl in ("Deep-MLP", "RBF-SVM"):
+            sub = ext_g[ext_g["model"] == mdl].set_index("strategy")
+            vals = [float(sub.loc[s, "f1"]) for s in order]
+            ls, col = styles[mdl]
+            ax.plot(np.arange(len(labels)), vals, ls, color=col, linewidth=1.7, markersize=5.0, label=mdl)
+    else:
+        a3_ext = pd.read_csv(a3_extra_preds)
+        y_e = a3_ext["y"].to_numpy()
+        m_e = a3_ext["mana_pred"].to_numpy().astype(int)
+        for mdl, col_name in [("Deep-MLP", "MLP_prob"), ("RBF-SVM", "SVM_prob")]:
+            p = a3_ext[col_name].to_numpy()
+            vals = [
+                f1_score(y_e, p >= 0.5, zero_division=0),
+                f1_score(y_e, gate_tau(p, m_e, 0.20), zero_division=0),
+                f1_score(y_e, gate_tau(p, m_e, 0.35), zero_division=0),
+                f1_score(y_e, gate_tau(p, m_e, 0.50), zero_division=0),
+                f1_score(y_e, m_e, zero_division=0),
+            ]
+            ls, col = styles[mdl]
+            ax.plot(np.arange(len(labels)), vals, ls, color=col, linewidth=1.7, markersize=5.0, label=mdl)
 
     ax.set_xticks(np.arange(len(labels)))
     ax.set_xticklabels(labels, fontsize=7.5)
@@ -212,9 +231,7 @@ def make_fig4_gating_ablation():
     ax.legend(loc="upper left", frameon=True, ncol=2, fontsize=7.0)
 
     fig.tight_layout()
-    fig.savefig(OUT / "fig4_gating_a3.pdf")
-    fig.savefig(OUT / "fig4_gating_a3.png")
-    plt.close(fig)
+    _save_fig(fig, "fig4_gating_a3")
 
 
 def make_fig5_tau_delta_grid():
@@ -255,9 +272,7 @@ def make_fig5_tau_delta_grid():
     cbar.set_label("F1 score")
 
     fig.suptitle(r"Joint Hyperparameter Sensitivity Over 56 $(\delta, \tau)$ Grid Points (LGBM)", y=1.03, fontsize=9.6)
-    fig.savefig(OUT / "fig5_tau_delta_grid.pdf")
-    fig.savefig(OUT / "fig5_tau_delta_grid.png")
-    plt.close(fig)
+    _save_fig(fig, "fig5_tau_delta_grid")
 
 
 def make_fig6_online_window():
@@ -297,9 +312,7 @@ def make_fig6_online_window():
     ax.legend(loc="lower left", frameon=True, framealpha=0.92)
 
     fig.tight_layout()
-    fig.savefig(OUT / "fig6_online_window.pdf")
-    fig.savefig(OUT / "fig6_online_window.png")
-    plt.close(fig)
+    _save_fig(fig, "fig6_online_window")
 
 
 def make_fig7_shap_top15():
@@ -343,9 +356,7 @@ def make_fig7_shap_top15():
     ax.spines["right"].set_visible(False)
 
     fig.tight_layout()
-    fig.savefig(OUT / "fig7_shap_top15.pdf")
-    fig.savefig(OUT / "fig7_shap_top15.png")
-    plt.close(fig)
+    _save_fig(fig, "fig7_shap_top15")
 
 
 def make_fig8_uav_transfer():
@@ -399,12 +410,18 @@ def make_fig8_uav_transfer():
                fontsize=6.6, labelspacing=0.25, columnspacing=1.0, handletextpad=0.4)
 
     fig.tight_layout()
-    fig.savefig(OUT / "fig8_uav_transfer.pdf")
-    fig.savefig(OUT / "fig8_uav_transfer.png")
-    plt.close(fig)
+    _save_fig(fig, "fig8_uav_transfer")
 
 
-if __name__ == "__main__":
+def main():
+    global RES, EXT, OUT, SAVE_PDF
+    args = parse_args()
+    EXT = args.results_dir
+    RES = args.core_dir or (args.results_dir / "marsim_core")
+    OUT = args.out_dir
+    SAVE_PDF = args.save_pdf
+    OUT.mkdir(parents=True, exist_ok=True)
+
     make_fig2_cross_scenario()
     make_fig3_a3_cells()
     make_fig4_gating_ablation()
@@ -412,4 +429,8 @@ if __name__ == "__main__":
     make_fig6_online_window()
     make_fig7_shap_top15()
     make_fig8_uav_transfer()
-    print("Generated all 7 publication figures in", OUT)
+    print("Generated all 7 publication figures (Figs. 2-8) in", OUT)
+
+
+if __name__ == "__main__":
+    main()
