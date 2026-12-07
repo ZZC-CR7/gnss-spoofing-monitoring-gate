@@ -1,0 +1,2 @@
+buffer_B,c_struct_state_bytes,python_tracemalloc_peak_bytes,stage1_us_per_step,stage2_refresh_median_us,stage2_refresh_p95_us,amortized_full_us_per_step
+200,1896,278578,0.94,375.5,488.0,14.51
