@@ -1,4 +1,4 @@
-"""Fast standalone verification script reproducing key manuscript Tables 1-6 and S5-S6
+"""Fast standalone verification script reproducing key manuscript Tables 1-7 and S5-S6
 directly from committed summary CSVs in ./results_v2/ (no raw dataset download required).
 """
 from pathlib import Path
@@ -24,17 +24,21 @@ def main():
     t3_dr = pd.read_csv(RES / "p13_concept_drift_baselines.csv")
     print(t3_dr[t3_dr["model"] == "RF"][["detector", "cruise_chatter_pct", "det_med", "rec_med", "episode_f1", "episode_fpr_pct"]].to_string(index=False))
 
-    print("\n=== Table 4: Matched-Model Adaptive Adversary + Stage-2 Buffer Poisoning ===")
-    t4 = pd.read_csv(RES / "p05_matched_model_adaptive_attacks.csv")
-    print(t4.head(16).to_string(index=False))
+    print("\n=== Table 4: Sequential Reliability Metrics (ARL0, ARL1, Reset, P_MD) ===")
+    t4_arl = pd.read_csv(RES / "ress_reliability_arl_metrics.csv")
+    print(t4_arl[["benchmark", "detector", "arl0_mean", "arl1_mean", "reset_mean", "p_md_pct", "ep_fpr_pct"]].to_string(index=False))
 
-    print("\n=== Table 5: ACL-Rover Real Hardware HackRF Audit (All 6 Pairs) ===")
-    t5 = pd.read_csv(RES / "rover_hardware_hackrf_audit.csv")
-    print(t5.to_string(index=False))
+    print("\n=== Table 5: Matched-Model Adaptive Adversary + Stage-2 Buffer Poisoning ===")
+    t5_adv = pd.read_csv(RES / "p05_matched_model_adaptive_attacks.csv")
+    print(t5_adv.head(16).to_string(index=False))
 
-    print("\n=== Table 6: ACL-Rover Multi-Sensor Rule Ablation (Unseen Covert 3D R3) ===")
-    t6 = pd.read_csv(RES / "rover_1hz_gnss_imu_ablation.csv")
-    print(t6[t6["split"] == "UnseenDays_CovertR3"][["model", "pure_f1", "gps_pasr_f1", "imu_rule_f1", "imu_pasr_f1", "imu_pasr_fpr", "imu_pasr_reg"]].to_string(index=False))
+    print("\n=== Table 6: ACL-Rover Real Hardware HackRF Audit (All 6 Pairs) ===")
+    t6_hw = pd.read_csv(RES / "rover_hardware_hackrf_audit.csv")
+    print(t6_hw.to_string(index=False))
+
+    print("\n=== Table 7: ACL-Rover Multi-Sensor Rule Ablation (Unseen Covert 3D R3) ===")
+    t7_ab = pd.read_csv(RES / "rover_1hz_gnss_imu_ablation.csv")
+    print(t7_ab[t7_ab["split"] == "UnseenDays_CovertR3"][["model", "pure_f1", "gps_pasr_f1", "imu_rule_f1", "imu_pasr_f1", "imu_pasr_fpr", "imu_pasr_reg"]].to_string(index=False))
 
     print("\n=== Rover 2D Lateral Sensing Boundary (Unseen Variants) ===")
     print(pd.read_csv(RES / "p16_rover_attack_variants.csv")[["variant", "rule_recall", "rule_f1"]].to_string(index=False))

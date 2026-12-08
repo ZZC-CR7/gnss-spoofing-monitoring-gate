@@ -1,6 +1,6 @@
 """
-Generate ALL 7 matplotlib publication-grade vector figures (.pdf + 300-dpi .png) for C1 v2
-(Computers & Security, Elsevier) strictly from verified raw CSV outputs in results_v2/ and results/marsim_core/.
+Generate ALL 7 matplotlib publication-grade vector figures (.pdf + 300-dpi .png)
+strictly from verified raw CSV outputs in results_v2/ and results/marsim_core/.
 Zero watchwords in labels, Okabe-Ito colorblind-safe palette, >=9 pt legible typography.
 """
 import os

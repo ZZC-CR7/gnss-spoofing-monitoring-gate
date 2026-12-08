@@ -5,7 +5,7 @@
 
 Official reproducible code, verified CSV tables, adaptive adversary benchmarks, and publication figure scripts for the manuscript:
 
-> **Zechuan Zhu** (Nanjing University of Science and Technology), *"Label-free self-recalibration of GNSS spoofing detectors under unseen attacks via physics-anchored sequential monitoring"*, submitted to *Computers & Security* (Elsevier).
+> **Zechuan Zhu** (Nanjing University of Science and Technology), *"Physics-anchored sequential monitoring and label-free self-recalibration for reliable GNSS spoofing detection in autonomous systems"* (under peer review).
 
 ---
 
@@ -35,8 +35,9 @@ python scripts_v2/verify_results.py
 
 ```text
 .
-├── scripts_v2/                                     # Primary pipeline (Computers & Security)
-│   ├── verify_results.py                           # Fast standalone audit printing Tables 1-6 & S5-S6 from ./results_v2/
+├── scripts_v2/                                     # Primary evaluation and reliability verification pipeline
+│   ├── verify_results.py                           # Fast standalone audit printing Tables 1-7 & S5-S6 from ./results_v2/
+│   ├── run_ress_reliability_metrics.py             # Sequential reliability metrics (ARL0, ARL1, Reset, P_MD) across MARSIM & UAV
 │   ├── run_mod1_mod2_tri_regime_and_sequential.py  # PASR-Gate batch + Page-CUSUM vs Betting e-Process & Fixed-W
 │   ├── run_mod3_adaptive_and_modern_baselines.py   # Source-only OOD/conformal/MLLS baselines + adaptive attacks
 │   ├── run_mod3_tent_layernorm.py                  # Three-layer LayerNorm-MLP TENT benchmark
